@@ -41,6 +41,9 @@ export const createProductLimiter = rateLimit({
 
 // HELPER FUNCTIONS
 
+// Only these fields may be used for sorting (the value comes from the URL)
+const SORTABLE_FIELDS = new Set(['createdAt', 'price', 'views']);
+
 // Sanitize query parameters
 const sanitizeQuery = (query) => {
   const sanitized = {};
@@ -77,6 +80,15 @@ const logger = {
     }
   }
 };
+
+// node-cache THROWS when maxKeys is reached; a cache problem must never fail a request.
+function safeCacheSet(key, value) {
+  try {
+    cache.set(key, value);
+  } catch (err) {
+    logger.warn('Cache write skipped:', err.message);
+  }
+}
 
 // Clear products cache
 function clearProductsCache() {
@@ -158,8 +170,8 @@ export const getProducts = async (req, res) => {
       sortOrder = -1
     } = sanitizedQuery;
     
-    const validPage = Math.max(1, parseInt(page));
-    const validLimit = Math.min(100, Math.max(1, parseInt(limit)));
+    const validPage = Math.max(1, parseInt(page) || 1);
+    const validLimit = Math.min(100, Math.max(1, parseInt(limit) || 20));
     
     const cacheKey = `products_${JSON.stringify(sanitizedQuery)}`;
     const cachedData = cache.get(cacheKey);
@@ -208,7 +220,7 @@ export const getProducts = async (req, res) => {
     const [products, total] = await Promise.all([
       Product.find(filter)
         .select('title price images category location status isDonation userId views createdAt coordinates')
-        .sort({ [sortBy]: parseInt(sortOrder) })
+        .sort({ [SORTABLE_FIELDS.has(sortBy) ? sortBy : 'createdAt']: parseInt(sortOrder) === 1 ? 1 : -1, _id: -1 })
         .skip(skip)
         .limit(validLimit)
         .lean(),
@@ -233,7 +245,9 @@ export const getProducts = async (req, res) => {
       }
     };
     
-    cache.set(cacheKey, response);
+    // Do not cache search or location queries: their keys are effectively unique per user
+    // and would only fill the cache.
+    if (!search && !latitude && !longitude) safeCacheSet(cacheKey, response);
     
     return res.json(response);
 
@@ -909,7 +923,7 @@ export const getPlatformAnalytics = async (req, res) => {
 
     logger.info(`Platform analytics generated for admin ${clerkUserId}`);
     
-    cache.set(cacheKey, analytics);
+    safeCacheSet(cacheKey, analytics);
     
     return res.json(analytics);
 
@@ -991,8 +1005,8 @@ export const getAllProductsAdmin = async (req, res) => {
     }
 
     const { page = 1, limit = 50 } = req.query;
-    const validPage = Math.max(1, parseInt(page));
-    const validLimit = Math.min(100, Math.max(1, parseInt(limit)));
+    const validPage = Math.max(1, parseInt(page) || 1);
+    const validLimit = Math.min(100, Math.max(1, parseInt(limit) || 20));
     const skip = (validPage - 1) * validLimit;
 
     const [products, total] = await Promise.all([

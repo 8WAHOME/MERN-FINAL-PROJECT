@@ -228,13 +228,33 @@ export default function CreateListing() {
     try {
       const token = await session.getToken();
 
+      // If the seller typed a location instead of using GPS, look up its coordinates
+      // so the listing can be found by the "within X km" filter. Best effort only.
+      let finalCoordinates = coordinates;
+      if (!finalCoordinates && form.location) {
+        try {
+          const geoRes = await fetch(
+            `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(form.location)}`
+          );
+          const geoData = await geoRes.json();
+          if (geoData?.[0]) {
+            finalCoordinates = {
+              latitude: parseFloat(geoData[0].lat),
+              longitude: parseFloat(geoData[0].lon)
+            };
+          }
+        } catch (geoErr) {
+          console.warn("Could not geocode location:", geoErr);
+        }
+      }
+
       const payload = {
         ...form,
         price: isDonation ? 0 : Number(form.price || 0),
         images: imagesBase64,
         isDonation: !!isDonation,
         userId: user?.id,
-        coordinates: coordinates,
+        coordinates: finalCoordinates,
       };
 
       console.log('Creating listing with payload:', {
@@ -251,7 +271,7 @@ export default function CreateListing() {
         
         if (productId) {
           notification.success(
-            `🎉 Listing created successfully! ${res.userUpgraded ? 'You are now a verified seller!' : ''}`
+            `Listing created successfully! ${res.userUpgraded ? 'You are now a verified seller!' : ''}`
           );
           
           // Clear form

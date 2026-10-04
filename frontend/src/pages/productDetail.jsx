@@ -314,7 +314,7 @@ export default function ProductDetail() {
                   </>
                 ) : (
                   <div className="text-gray-400 text-center">
-                    <div className="text-6xl mb-4">📷</div>
+                    <svg className="w-20 h-20 mx-auto mb-4" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M2.25 15.75l5.16-5.16a2.25 2.25 0 013.18 0l5.16 5.16m-1.5-1.5l1.41-1.41a2.25 2.25 0 013.18 0l2.25 2.25M3.75 19.5h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zM13.5 9.75h.008v.008H13.5V9.75z" /></svg>
                     <p className="text-lg font-medium">No Image Available</p>
                   </div>
                 )}

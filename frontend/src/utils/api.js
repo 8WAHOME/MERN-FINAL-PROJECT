@@ -3,7 +3,7 @@
 export async function api(endpoint, method = "GET", body = null, token = null) {
   const baseURL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
-  const headers = {};;
+  const headers = {};
   
   // Only set content-type and body for non-GET/HEAD requests
   if (body && method !== "GET" && method !== "HEAD") {
@@ -25,7 +25,14 @@ export async function api(endpoint, method = "GET", body = null, token = null) {
     config.body = body instanceof FormData ? body : JSON.stringify(body);
   }
 
-  const res = await fetch(baseURL + endpoint, config);
+  let res;
+  try {
+    res = await fetch(baseURL + endpoint, config);
+  } catch (networkErr) {
+    // Browser-level failure: wrong/missing VITE_API_URL, backend down, CORS, or offline
+    console.error("Network error calling", baseURL + endpoint, networkErr);
+    throw new Error(`Cannot reach the server at ${baseURL}. Check your connection or try again shortly.`);
+  }
 
   // Handle 204 No Content responses
   if (res.status === 204) {
@@ -34,15 +41,21 @@ export async function api(endpoint, method = "GET", body = null, token = null) {
 
   let data = null;
   try {
-    data = await res.json();
+    // clone() so the body can still be read as text if it isn't JSON
+    data = await res.clone().json();
   } catch (err) {
     const raw = await res.text();
-    console.error("❌ Backend did not return JSON. Raw response:", raw);
-    throw new Error("Server returned invalid JSON");
+    console.error(`Backend did not return JSON (HTTP ${res.status}). Raw response:`, raw.slice(0, 500));
+    throw new Error(`Server error (HTTP ${res.status}). The backend may be starting up or unreachable.`);
   }
 
   if (!res.ok) {
-    throw new Error(data?.message || "API error");
+    // Backend responds with { error } or { message } depending on the route
+    const msg = data?.error || data?.message || `Request failed (HTTP ${res.status})`;
+    const err = new Error(msg);
+    err.status = res.status;
+    err.details = data?.details;
+    throw err;
   }
 
   return data;

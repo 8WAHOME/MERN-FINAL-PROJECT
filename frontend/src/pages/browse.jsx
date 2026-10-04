@@ -15,12 +15,14 @@ import {
 
 const RADIUS_OPTIONS = [5, 10, 25, 50, 100];
 
-const SORTS = {
-  newest: (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0),
-  "price-low": (a, b) => (a.price || 0) - (b.price || 0),
-  "price-high": (a, b) => (b.price || 0) - (a.price || 0),
-  views: (a, b) => (b.views || 0) - (a.views || 0),
+// Sorting happens on the server so it stays correct across pages
+const SORT_PARAMS = {
+  newest: { sortBy: "createdAt", sortOrder: -1 },
+  "price-low": { sortBy: "price", sortOrder: 1 },
+  "price-high": { sortBy: "price", sortOrder: -1 },
+  views: { sortBy: "views", sortOrder: -1 },
 };
+const PAGE_SIZE = 24;
 
 function SkeletonCard() {
   return (
@@ -46,13 +48,17 @@ export default function Browse() {
   const [radius, setRadius] = useState(50);
   const [gettingLocation, setGettingLocation] = useState(false);
   const [sortBy, setSortBy] = useState("newest");
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalItems, setTotalItems] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
   const requestId = useRef(0);
 
-  // Reload (debounced) whenever any filter changes
+  // Reload from page 1 (debounced) whenever any filter or the sort order changes
   useEffect(() => {
-    const t = setTimeout(loadProducts, 300);
+    const t = setTimeout(() => loadProducts(1), 300);
     return () => clearTimeout(t);
-  }, [q, category, locationFilter, userLocation, radius]);
+  }, [q, category, locationFilter, userLocation, radius, sortBy]);
 
   // Keep the URL shareable
   useEffect(() => {
@@ -63,11 +69,19 @@ export default function Browse() {
     setSearchParams(params, { replace: true });
   }, [q, category, locationFilter]);
 
-  async function loadProducts() {
+  async function loadProducts(pageToLoad = 1) {
     const myRequest = ++requestId.current;
-    setLoading(true);
+    const append = pageToLoad > 1;
+    if (append) setLoadingMore(true);
+    else setLoading(true);
     try {
-      const params = new URLSearchParams({ limit: "60" });
+      const sort = SORT_PARAMS[sortBy] || SORT_PARAMS.newest;
+      const params = new URLSearchParams({
+        limit: String(PAGE_SIZE),
+        page: String(pageToLoad),
+        sortBy: sort.sortBy,
+        sortOrder: String(sort.sortOrder),
+      });
       if (category !== "All") params.set("category", category);
       if (q.trim()) params.set("search", q.trim());
 
@@ -84,8 +98,7 @@ export default function Browse() {
       if (myRequest !== requestId.current) return; // a newer request replaced this one
 
       const list = Array.isArray(res) ? res : res?.products || [];
-      setProducts(
-        list.map((p) => ({
+      const normalized = list.map((p) => ({
           ...p,
           images: Array.isArray(p.images) && p.images.length ? p.images : p.image ? [p.image] : [],
           price: p.price || 0,
@@ -96,15 +109,30 @@ export default function Browse() {
           status: p.status || "active",
           views: p.views || 0,
           _id: p._id || p.id,
-        }))
-      );
+        }));
+
+      setProducts((prev) => {
+        if (!append) return normalized;
+        const seen = new Set(prev.map((p) => p._id));
+        return [...prev, ...normalized.filter((p) => !seen.has(p._id))];
+      });
+      setPage(pageToLoad);
+      setTotalPages(res?.pagination?.totalPages || 1);
+      setTotalItems(res?.pagination?.totalItems ?? normalized.length);
     } catch (err) {
       if (myRequest !== requestId.current) return;
       console.error("Browse load error:", err);
-      setProducts([]);
+      if (!append) {
+        setProducts([]);
+        setTotalPages(1);
+        setTotalItems(0);
+      }
       notification.error(err.message || "Failed to load products");
     } finally {
-      if (myRequest === requestId.current) setLoading(false);
+      if (myRequest === requestId.current) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   }
 
@@ -141,7 +169,7 @@ export default function Browse() {
     setSortBy("newest");
   }
 
-  const sorted = [...products].sort(SORTS[sortBy] || SORTS.newest);
+  const sorted = products;
   const hasFilters = q || category !== "All" || locationFilter || userLocation;
 
   const inputBase =
@@ -277,13 +305,13 @@ export default function Browse() {
               {q && <span className="text-slate-500 font-medium"> · “{q}”</span>}
             </h2>
             <p className="text-slate-500 mt-1 text-sm">
-              {loading ? "Updating…" : `${sorted.length} ${sorted.length === 1 ? "item" : "items"} found`}
+              {loading ? "Updating…" : `${totalItems} ${totalItems === 1 ? "item" : "items"} found`}
             </p>
           </div>
 
           <div className="flex items-center gap-3">
             <button
-              onClick={loadProducts}
+              onClick={() => loadProducts(1)}
               disabled={loading}
               className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 hover:text-emerald-800 disabled:opacity-50"
             >
@@ -337,6 +365,19 @@ export default function Browse() {
             {sorted.map((product) => (
               <ProductCard key={product._id} item={product} userLocation={userLocation} />
             ))}
+          </div>
+        )}
+
+        {/* Load more */}
+        {!loading && sorted.length > 0 && page < totalPages && (
+          <div className="mt-10 text-center">
+            <button
+              onClick={() => loadProducts(page + 1)}
+              disabled={loadingMore}
+              className="rounded-xl border border-emerald-600 bg-white px-8 py-3 font-semibold text-emerald-700 hover:bg-emerald-50 transition disabled:opacity-60"
+            >
+              {loadingMore ? "Loading..." : `Load more (${sorted.length} of ${totalItems})`}
+            </button>
           </div>
         )}
       </div>

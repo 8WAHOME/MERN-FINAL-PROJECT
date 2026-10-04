@@ -53,7 +53,10 @@ app.use((req, res, next) => {
 });
 
 // CORS & Body Parser Middleware
-app.use(cors());
+// Set CORS_ORIGINS (comma-separated, e.g. https://rummagebazaar-1.onrender.com) to restrict the API
+// to your frontend. When unset, any origin is allowed (previous behaviour).
+const allowedOrigins = (process.env.CORS_ORIGINS || '').split(',').map(o => o.trim()).filter(Boolean);
+app.use(cors(allowedOrigins.length ? { origin: allowedOrigins } : undefined));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
@@ -278,6 +281,10 @@ const server = app.listen(PORT, () => {
   console.log(`   - Products: http://localhost:${PORT}/api/products`);
   console.log(`   - Ping: http://localhost:${PORT}/ping`);
   console.log('');
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[UNHANDLED REJECTION]', reason);
 });
 
 // Graceful shutdown
